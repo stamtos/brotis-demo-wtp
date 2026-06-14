@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brotis · WTP Tally (agregado, sin PII)</title>
+<style>
+  :root { --bg:#fcfbf8; --card:#fff; --text:#1a1a1a; --muted:#666; --border:#e8e4dc; --accent:#2d6a4f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); line-height:1.45; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .9rem; margin-bottom: 16px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px; }
+  button, input { font: inherit; }
+  button { background: var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  input { flex:1; min-width:180px; border:1px solid var(--border); border-radius:8px; padding:8px 10px; background:#fff; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  table { width:100%; border-collapse: collapse; font-size:.88rem; }
+  th, td { padding:10px 8px; text-align:left; border-bottom:1px solid var(--border); }
+  th { background:#f6f3ec; color:var(--muted); font-weight:600; font-size:.78rem; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  tr.total td { font-weight:700; background:#f9f7f2; }
+  .foot { margin-top:14px; font-size:.78rem; color:var(--muted); }
+  .err { color:#b42318; font-size:.88rem; margin-bottom:10px; }
+  .status { font-size:.8rem; color:var(--muted); }
+  code { background:#f0ebe2; padding:1px 4px; border-radius:4px; font-size:.85em; }
+  @media (max-width: 520px) { table { font-size:.8rem; } th, td { padding:8px 6px; } .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Brotis · WTP Tally (agregado, sin PII)</h1>
+  <p class="sub">Lectura cross-device para la corrida de volumen. Solo contadores anónimos por cohorte.</p>
+  <div class="bar">
+    <input id="cohorts" placeholder="Cohortes (coma): default, meta_vol1" aria-label="Lista de cohortes">
+    <button id="refresh" type="button">Actualizar</button>
+  </div>
+  <p class="status" id="status">Cargando…</p>
+  <p class="err" id="err" hidden></p>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Cohorte</th>
+          <th class="num">Sesiones</th>
+          <th class="num">BO1</th>
+          <th class="num">BO1_email</th>
+          <th class="num">BO1 rate</th>
+          <th class="num hide-sm">Commitment rate</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="foot">Solo se cuentan <code>{cohort, event}</code> anónimos. Nunca el email ni datos del menor. Minimización de datos — Ley 25.326 / COPPA / GDPR-K.</p>
+</main>
+<script>
+const API = "https://countapi.mileshilliard.com/api/v1/get/brotis_wtp";
+const EVENTS = ["sessions", "bo1", "bo1_email"];
+const qs = new URLSearchParams(location.search);
+const cohortsInput = document.getElementById("cohorts");
+cohortsInput.value = qs.get("cohorts") || "default";
+function pct(n, d) { return d > 0 ? (Math.round((n / d) * 1000) / 10).toFixed(1) + "%" : "—"; }
+async function getCount(cohort, event) {
+  const res = await fetch(`${API}_${cohort}_${event}`);
+  if (res.status === 404) return 0;
+  if (!res.ok) throw new Error(`brotis_wtp_${cohort}_${event}: HTTP ${res.status}`);
+  const data = await res.json();
+  return Number(data.value) || 0;
+}
+function parseCohorts(raw) {
+  return [...new Set((raw || "default").split(",").map(s => s.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24)).filter(Boolean))];
+}
+function render(rows, totals) {
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = rows.map(r => `<tr><td><code>${r.cohort}</code></td><td class="num">${r.sessions}</td><td class="num">${r.bo1}</td><td class="num">${r.bo1_email}</td><td class="num">${pct(r.bo1, r.sessions)}</td><td class="num hide-sm">${pct(r.bo1_email, r.bo1)}</td></tr>`).join("") + `<tr class="total"><td>TOTAL</td><td class="num">${totals.sessions}</td><td class="num">${totals.bo1}</td><td class="num">${totals.bo1_email}</td><td class="num">${pct(totals.bo1, totals.sessions)}</td><td class="num hide-sm">${pct(totals.bo1_email, totals.bo1)}</td></tr>`;
+}
+async function refresh() {
+  const btn = document.getElementById("refresh");
+  const status = document.getElementById("status");
+  const err = document.getElementById("err");
+  btn.disabled = true; err.hidden = true; status.textContent = "Actualizando…";
+  try {
+    const cohorts = parseCohorts(cohortsInput.value);
+    const rows = []; const totals = { sessions: 0, bo1: 0, bo1_email: 0 };
+    for (const cohort of cohorts) {
+      const counts = {}; for (const ev of EVENTS) counts[ev] = await getCount(cohort, ev);
+      rows.push({ cohort, ...counts });
+      totals.sessions += counts.sessions; totals.bo1 += counts.bo1; totals.bo1_email += counts.bo1_email;
+    }
+    render(rows, totals);
+    status.textContent = `Actualizado ${new Date().toLocaleString("es-AR")} · auto-refresh 15s · ${cohorts.length} cohorte(s)`;
+    history.replaceState(null, "", "?cohorts=" + encodeURIComponent(cohorts.join(",")));
+  } catch (e) { err.textContent = "Error al leer contadores: " + e.message; err.hidden = false; status.textContent = ""; }
+  finally { btn.disabled = false; }
+}
+document.getElementById("refresh").addEventListener("click", refresh);
+cohortsInput.addEventListener("change", refresh);
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

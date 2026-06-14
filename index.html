@@ -482,17 +482,16 @@ const COHORT = (function(){
   }catch(e){ return "default"; }
 })();
 
-/* OPT-IN aggregate beacon. EMPTY by default → zero network egress, all counts
-   stay device-local (privacy by design). If the board later opts into a
-   cross-device tally, set COUNTER_BEACON to a public endpoint that accepts
-   ONLY {cohort, event} integers. We NEVER send the email or any child data.
-   No secret/token is ever embedded here. */
-const COUNTER_BEACON = "";   // e.g. "https://<aggregate-counter>/hit" — off by default
+/* OPT-IN aggregate beacon. Tokenless public counter — key brotis_wtp_{cohort}_{event}.
+   Only synthetic cohort labels + event names (sessions|bo1|bo1_email). No email/child data.
+   Set to "" to disable (device-local only). */
+const COUNTER_BEACON = "https://countapi.mileshilliard.com/api/v1/hit/brotis_wtp";
 function beacon(event){
-  if(!COUNTER_BEACON) return;            // disabled → nothing leaves the device
+  if(!COUNTER_BEACON) return;
   try{
-    const body = JSON.stringify({cohort:COHORT, event:event});  // integers/labels only
-    if(navigator.sendBeacon){ navigator.sendBeacon(COUNTER_BEACON, body); }
+    const url = COUNTER_BEACON + "_" + COHORT + "_" + event;
+    if(navigator.sendBeacon){ navigator.sendBeacon(url); }
+    else { fetch(url, { method: "GET", keepalive: true, mode: "no-cors" }); }
   }catch(e){}
 }
 
